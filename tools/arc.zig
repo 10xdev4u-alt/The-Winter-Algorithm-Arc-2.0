@@ -40,8 +40,9 @@ fn findRoot(w: Work) ![]const u8 {
     return ".";
 }
 
-const work_dir = "/tmp/opencode/zig-arc-work";
-const pub_dir = "/tmp/opencode/zig-arc-publish";
+fn scratchPath(w: Work, name: []const u8) ![]const u8 {
+    return rootPath(w, try std.fmt.allocPrint(w.arena, ".arc-tmp/{s}", .{name}));
+}
 
 fn say(w: *Io.Writer, comptime fmt: []const u8, args: anytype) void {
     w.print(fmt, args) catch {};
@@ -281,8 +282,9 @@ fn runVerify(w: Work, selected: *const [32]bool) !bool {
     say(w.out, "clean\n", .{});
 
     const cases = try parseReadme(w);
-    try prepareWorkDir(w, work_dir);
-    const input_path = try std.fmt.allocPrint(w.arena, "{s}/stdin.txt", .{work_dir});
+    const scratch = try scratchPath(w, "work");
+    try prepareWorkDir(w, scratch);
+    const input_path = try std.fmt.allocPrint(w.arena, "{s}/stdin.txt", .{scratch});
 
     var passed: usize = 0;
     var failed: usize = 0;
@@ -322,7 +324,7 @@ fn runVerify(w: Work, selected: *const [32]bool) !bool {
             failed += 1;
         }
 
-        const binary = try std.fmt.allocPrint(w.arena, "{s}/day{d:0>2}", .{ work_dir, day });
+        const binary = try std.fmt.allocPrint(w.arena, "{s}/day{d:0>2}", .{ scratch, day });
         const build = try command(w, &.{ "zig", "build-exe", solution.?, try std.fmt.allocPrint(w.arena, "-femit-bin={s}", .{binary}), "-O", "ReleaseSafe" });
         if (!build.term.success()) {
             say(w.out, "FAIL day {d:0>2}: build\n{s}", .{ day, build.stderr });
@@ -486,7 +488,7 @@ fn runSync(w: Work, day_arg: []const u8, suffix: []const u8) !void {
     else
         try std.fmt.allocPrint(w.arena, "sync/day-{d:0>2}-{s}", .{ day, suffix });
     const message = try std.fmt.allocPrint(w.arena, "chore(submission): day {d:0>2} code-only sync", .{day});
-    const tmp = try std.fmt.allocPrint(w.arena, "/tmp/opencode/zig-arc-sync-{d:0>2}", .{day});
+    const tmp = try rootPath(w, try std.fmt.allocPrint(w.arena, ".arc-tmp/sync-{d:0>2}", .{day}));
     try prepareWorkDir(w, tmp);
 
     const remote = try command(w, &.{ "git", "remote", "get-url", "origin" });
@@ -544,9 +546,10 @@ fn runPublish(w: Work) !void {
         return error.DirtyTree;
     }
 
-    try prepareWorkDir(w, pub_dir);
-    const tree = try std.fmt.allocPrint(w.arena, "{s}/tree", .{pub_dir});
-    const tar = try std.fmt.allocPrint(w.arena, "{s}/src.tar", .{pub_dir});
+    const scratch = try scratchPath(w, "publish");
+    try prepareWorkDir(w, scratch);
+    const tree = try std.fmt.allocPrint(w.arena, "{s}/tree", .{scratch});
+    const tar = try std.fmt.allocPrint(w.arena, "{s}/src.tar", .{scratch});
     try Dir.cwd().createDirPath(w.io, tree);
     _ = try command(w, &.{ "git", "archive", "--format=tar", try std.fmt.allocPrint(w.arena, "--output={s}", .{tar}), "HEAD" });
     _ = try command(w, &.{ "tar", "-xf", tar, "-C", tree });

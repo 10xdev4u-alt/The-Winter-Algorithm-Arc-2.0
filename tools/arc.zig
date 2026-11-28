@@ -250,7 +250,28 @@ fn testDay(w: Work, day: u8) !bool {
     return ok;
 }
 
-fn runVerify(w: Work) !bool {
+fn parseSelection(spec: []const u8) ![32]bool {
+    var selected: [32]bool = undefined;
+    for (&selected) |*v| v.* = false;
+    var parts = std.mem.splitScalar(u8, spec, ',');
+    while (parts.next()) |part| {
+        const token = std.mem.trim(u8, part, " \t");
+        if (std.mem.indexOfScalar(u8, token, '-')) |dash| {
+            const first = std.fmt.parseInt(u8, token[0..dash], 10) catch return error.BadArguments;
+            const last = std.fmt.parseInt(u8, token[dash + 1 ..], 10) catch return error.BadArguments;
+            if (first < 1 or last > 31 or first > last) return error.BadArguments;
+            var d = first;
+            while (d <= last) : (d += 1) selected[d] = true;
+        } else {
+            const d = std.fmt.parseInt(u8, token, 10) catch return error.BadArguments;
+            if (d < 1 or d > 31) return error.BadArguments;
+            selected[d] = true;
+        }
+    }
+    return selected;
+}
+
+fn runVerify(w: Work, selected: *const [32]bool) !bool {
     say(w.out, "== zig fmt ==\n", .{});
     const fmt = try command(w, &.{ "zig", "fmt", "--check", w.root });
     if (!fmt.term.success()) {
@@ -267,9 +288,27 @@ fn runVerify(w: Work) !bool {
     var failed: usize = 0;
     var pending: usize = 0;
 
+    var focus_count: usize = 0;
+    for (selected[1..]) |yes| {
+        if (yes) focus_count += 1;
+    }
+    if (focus_count < 31) {
+        say(w.out, "FOCUS: ", .{});
+        var f: u8 = 1;
+        var first = true;
+        while (f <= 31) : (f += 1) {
+            if (!selected[f]) continue;
+            if (!first) say(w.out, ",", .{});
+            say(w.out, "{d:0>2}", .{f});
+            first = false;
+        }
+        say(w.out, "\n", .{});
+    }
+
     say(w.out, "== zig test + golden sample cases ==\n", .{});
     var day: u8 = 1;
     while (day <= 31) : (day += 1) {
+        if (!selected[day]) continue;
         const solution = try findSolution(w, day);
         if (solution == null) {
             say(w.out, "PENDING day {d:0>2}: no solution yet\n", .{day});
@@ -486,7 +525,9 @@ fn runSync(w: Work, day_arg: []const u8, suffix: []const u8) !void {
 }
 
 fn runPublish(w: Work) !void {
-    if (!try runVerify(w)) return error.VerifyFailed;
+    var all_days: [32]bool = undefined;
+    for (&all_days) |*v| v.* = true;
+    if (!try runVerify(w, &all_days)) return error.VerifyFailed;
 
     var count: usize = 0;
     var day: u8 = 1;
@@ -565,10 +606,13 @@ pub fn main(init: std.process.Init) !void {
     } else if (std.mem.eql(u8, cmd, "publish")) {
         try runPublish(w);
     } else if (std.mem.eql(u8, cmd, "verify")) {
-        if (!try runVerify(w)) return error.VerifyFailed;
+        var selected: [32]bool = undefined;
+        for (&selected) |*v| v.* = true;
+        if (args.len > 2) selected = try parseSelection(args[2]);
+        if (!try runVerify(w, &selected)) return error.VerifyFailed;
         say(w.out, "ALL CHECKS PASSED\n", .{});
     } else {
-        say(w.out, "Usage: arc <parse|new|verify|sync|publish> [args]\n", .{});
+        say(w.out, "Usage: arc <parse|new|verify [day|range|list]|sync|publish> [args]\n", .{});
         return error.BadArguments;
     }
     try writer.interface.flush();

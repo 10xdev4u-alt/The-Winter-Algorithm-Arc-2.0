@@ -426,7 +426,7 @@ fn runParse(w: Work) !void {
     say(w.out, "Parsed {d} sample cases across {d} days from README.md\n", .{ cases.len, days.count() });
 }
 
-fn runSync(w: Work, day_arg: []const u8) !void {
+fn runSync(w: Work, day_arg: []const u8, suffix: []const u8) !void {
     const day = std.fmt.parseInt(u8, day_arg, 10) catch {
         say(w.out, "Usage: arc sync <day 1-31>\n", .{});
         return error.BadArguments;
@@ -438,7 +438,10 @@ fn runSync(w: Work, day_arg: []const u8) !void {
             return error.MissingSolutions;
         }
     }
-    const branch = try std.fmt.allocPrint(w.arena, "sync/day-{d:0>2}", .{day});
+    const branch = if (suffix.len == 0)
+        try std.fmt.allocPrint(w.arena, "sync/day-{d:0>2}", .{day})
+    else
+        try std.fmt.allocPrint(w.arena, "sync/day-{d:0>2}-{s}", .{ day, suffix });
     const message = try std.fmt.allocPrint(w.arena, "chore(submission): day {d:0>2} code-only sync", .{day});
     const tmp = try std.fmt.allocPrint(w.arena, "/tmp/opencode/zig-arc-sync-{d:0>2}", .{day});
     try prepareWorkDir(w, tmp);
@@ -457,6 +460,20 @@ fn runSync(w: Work, day_arg: []const u8) !void {
     }
     var d: u8 = 1;
     while (d <= 31) : (d += 1) try stripDayExtras(w, tmp, d);
+
+    // Copy the real solution files from main into the code-only tree.
+    var copy_day: u8 = 1;
+    while (copy_day <= 31) : (copy_day += 1) {
+        const maybe = try findSolution(w, copy_day);
+        if (maybe) |src| {
+            const slash = std.mem.lastIndexOfScalar(u8, src, '/') orelse 0;
+            const filename = src[slash + 1 ..];
+            const folder = try std.fmt.allocPrint(w.arena, "December - {d:0>2}", .{copy_day});
+            const dst = try std.fmt.allocPrint(w.arena, "{s}/{s}/{s}", .{ tmp, folder, filename });
+            const data = try Dir.cwd().readFileAlloc(w.io, src, w.arena, .unlimited);
+            try Dir.cwd().writeFile(w.io, .{ .sub_path = dst, .data = data });
+        }
+    }
 
     _ = try commandWithDir(w, tmp, &.{ "git", "add", "-A" });
     _ = try commandWithDir(w, tmp, &.{ "git", "-c", "user.name=10xdev4u-alt", "-c", "user.email=10xdev4u@gmail.com", "commit", "-q", "--allow-empty", "-m", message });
@@ -540,7 +557,7 @@ pub fn main(init: std.process.Init) !void {
             say(w.out, "Usage: arc sync <day>\n", .{});
             return error.BadArguments;
         }
-        try runSync(w, args[2]);
+        try runSync(w, args[2], if (args.len > 3) args[3] else "");
     } else if (std.mem.eql(u8, cmd, "publish")) {
         try runPublish(w);
     } else if (std.mem.eql(u8, cmd, "verify")) {

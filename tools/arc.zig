@@ -16,7 +16,29 @@ const Work = struct {
     arena: Allocator,
     io: Io,
     out: *Io.Writer,
+    root: []const u8,
 };
+
+fn rootPath(w: Work, rel: []const u8) ![]const u8 {
+    if (std.mem.eql(u8, w.root, ".")) return rel;
+    return std.fmt.allocPrint(w.arena, "{s}/{s}", .{ w.root, rel });
+}
+
+fn findRoot(w: Work) ![]const u8 {
+    var prefix: []const u8 = "";
+    var i: usize = 0;
+    while (i < 32) : (i += 1) {
+        const candidate = if (prefix.len == 0)
+            "tools/arc.zig"
+        else
+            try std.fmt.allocPrint(w.arena, "{s}/tools/arc.zig", .{prefix});
+        if (Dir.cwd().statFile(w.io, candidate, .{})) |_| {
+            return if (prefix.len == 0) "." else prefix;
+        } else |_| {}
+        prefix = if (prefix.len == 0) ".." else try std.fmt.allocPrint(w.arena, "{s}/..", .{prefix});
+    }
+    return ".";
+}
 
 const work_dir = "/tmp/opencode/zig-arc-work";
 const pub_dir = "/tmp/opencode/zig-arc-publish";
@@ -53,7 +75,7 @@ fn appendQuoted(list: *std.ArrayListUnmanaged(u8), gpa: Allocator, s: []const u8
 }
 
 fn titleForDay(w: Work, day: u8) ![]const u8 {
-    const readme = try Dir.cwd().readFileAlloc(w.io, "README.md", w.arena, .unlimited);
+    const readme = try Dir.cwd().readFileAlloc(w.io, try rootPath(w, "README.md"), w.arena, .unlimited);
     const wanted = try std.fmt.allocPrint(w.arena, "December {d:0>2} - ", .{day});
     var split = std.mem.splitScalar(u8, readme, '\n');
     while (split.next()) |line| {
@@ -67,7 +89,7 @@ fn titleForDay(w: Work, day: u8) ![]const u8 {
 }
 
 fn sectionForDay(w: Work, day: u8) ![]const u8 {
-    const readme = try Dir.cwd().readFileAlloc(w.io, "README.md", w.arena, .unlimited);
+    const readme = try Dir.cwd().readFileAlloc(w.io, try rootPath(w, "README.md"), w.arena, .unlimited);
     const heading = try std.fmt.allocPrint(w.arena, "## December {d:0>2} - ", .{day});
     var lines: std.ArrayListUnmanaged([]const u8) = .empty;
     var split = std.mem.splitScalar(u8, readme, '\n');
@@ -102,7 +124,7 @@ fn stripDayExtras(w: Work, root: []const u8, day: u8) !void {
 }
 
 fn parseReadme(w: Work) ![]Case {
-    const readme = try Dir.cwd().readFileAlloc(w.io, "README.md", w.arena, .unlimited);
+    const readme = try Dir.cwd().readFileAlloc(w.io, try rootPath(w, "README.md"), w.arena, .unlimited);
     var lines: std.ArrayListUnmanaged([]const u8) = .empty;
     var split = std.mem.splitScalar(u8, readme, '\n');
     while (split.next()) |line| try lines.append(w.arena, line);
@@ -145,7 +167,8 @@ fn parseReadme(w: Work) ![]Case {
             if (f != null and f.? == marker) break;
             j += 1;
         }
-        const block = trimBlock(std.mem.join(w.arena, "\n", lines.items[start..j]) catch "");
+        const raw_block = trimBlock(std.mem.join(w.arena, "\n", lines.items[start..j]) catch "");
+        const block = if (raw_block.len == 0) raw_block else try std.fmt.allocPrint(w.arena, "{s}\n", .{raw_block});
         const key: u16 = @as(u16, day) * 100 + num;
         if (kind_input) {
             try inputs.put(w.arena, key, block);
@@ -160,7 +183,7 @@ fn parseReadme(w: Work) ![]Case {
 }
 
 fn dayDir(w: Work, day: u8) ![]const u8 {
-    return std.fmt.allocPrint(w.arena, "December - {d:0>2}", .{day});
+    return rootPath(w, try std.fmt.allocPrint(w.arena, "December - {d:0>2}", .{day}));
 }
 
 fn findSolution(w: Work, day: u8) !?[]const u8 {
@@ -169,7 +192,7 @@ fn findSolution(w: Work, day: u8) !?[]const u8 {
     defer dir.close(w.io);
     var it = dir.iterate();
     while (try it.next(w.io)) |entry| {
-        if (entry.kind == .file and std.mem.endsWith(u8, entry.name, ".zig")) {
+        if (entry.kind == .file and std.mem.endsWith(u8, entry.name, ".zig") and !std.mem.endsWith(u8, entry.name, "_test.zig")) {
             return try std.fmt.allocPrint(w.arena, "{s}/{s}", .{ name, entry.name });
         }
     }
@@ -226,7 +249,7 @@ fn testDay(w: Work, day: u8) !bool {
 
 fn runVerify(w: Work) !bool {
     say(w.out, "== zig fmt ==\n", .{});
-    const fmt = try command(w, &.{ "zig", "fmt", "--check", "." });
+    const fmt = try command(w, &.{ "zig", "fmt", "--check", w.root });
     if (!fmt.term.success()) {
         say(w.out, "FAIL: zig fmt\n{s}", .{fmt.stderr});
         return false;
@@ -498,7 +521,8 @@ pub fn main(init: std.process.Init) !void {
     var buf: [8192]u8 = undefined;
     var writer = std.Io.File.stdout().writer(init.io, &buf);
     defer writer.interface.flush() catch {};
-    const w = Work{ .gpa = init.gpa, .arena = init.arena.allocator(), .io = init.io, .out = &writer.interface };
+    var w = Work{ .gpa = init.gpa, .arena = init.arena.allocator(), .io = init.io, .out = &writer.interface, .root = "." };
+    w.root = try findRoot(w);
     const arena = init.arena.allocator();
     const args = try init.minimal.args.toSlice(arena);
     const cmd = if (args.len > 1) args[1] else "verify";

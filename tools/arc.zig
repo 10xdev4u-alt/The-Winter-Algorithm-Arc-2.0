@@ -412,7 +412,7 @@ fn runNew(w: Work, day_arg: []const u8, slug: []const u8) !void {
         try blob.appendSlice(w.arena, try std.fmt.allocPrint(w.arena, "test \"day {d:0>2} sample {d}\" {{\n    const got = try solution.solve(std.testing.allocator, ", .{ day, c.number }));
         try appendQuoted(&blob, w.arena, c.input);
         try blob.appendSlice(w.arena, ");\n    defer std.testing.allocator.free(got);\n    try std.testing.expectEqualStrings(");
-        try appendQuoted(&blob, w.arena, normalize(c.output));
+        try appendQuoted(&blob, w.arena, c.output);
         try blob.appendSlice(w.arena, ", got);\n}\n\n");
     }
     const test_path = try std.fmt.allocPrint(w.arena, "{s}/10xdev4u_{s}_test.zig", .{ dir_name, slug });

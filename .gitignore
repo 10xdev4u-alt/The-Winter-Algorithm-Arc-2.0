@@ -2,7 +2,3 @@
 arc
 .zig-cache/
 zig-out/
-
-# Local scratch
-/tmp/opencode/zig-arc-work/
-/tmp/opencode/zig-arc-publish/

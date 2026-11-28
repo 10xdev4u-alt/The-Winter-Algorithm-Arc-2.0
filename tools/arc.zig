@@ -239,7 +239,10 @@ fn testDay(w: Work, day: u8) !bool {
         if (entry.kind != .file or !std.mem.endsWith(u8, entry.name, ".zig")) continue;
         const path = try std.fmt.allocPrint(w.arena, "{s}/{s}", .{ name, entry.name });
         const result = try command(w, &.{ "zig", "test", path });
-        if (!result.term.success()) {
+        if (result.term.success()) {
+            const detail = std.mem.trimEnd(u8, try std.fmt.allocPrint(w.arena, "{s}{s}", .{ result.stdout, result.stderr }), "\r\n \t");
+            say(w.out, "PASS day {d:0>2} zig test {s}\n{s}\n", .{ day, entry.name, detail });
+        } else {
             say(w.out, "FAIL day {d:0>2} zig test {s}\n{s}", .{ day, entry.name, result.stderr });
             ok = false;
         }
@@ -303,6 +306,7 @@ fn runVerify(w: Work) !bool {
                 say(w.out, "FAIL day {d:0>2} case {d}: stdout mismatch\n  want: '{s}'\n  got:  '{s}'\n", .{ day, c.number, normalize(c.output), normalize(result.stdout) });
                 failed += 1;
             } else {
+                say(w.out, "PASS day {d:0>2} case {d}: '{s}'\n", .{ day, c.number, normalize(result.stdout) });
                 passed += 1;
             }
         }
